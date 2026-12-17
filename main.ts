@@ -30,7 +30,7 @@ const inputPath = inputDir + '/' + inputName;
 const outputName = inputName.replace(/\.in$/, '.out');
 const outputPath = outputDir + '/' + outputName;
 
-const KEY_PATTERN = /(sk|pk|mfk)_[A-Za-z0-9_-]{12,}/g;
+const KEY_PATTERN = /(?:sk|pk|mfk)_[\w-]{12,}/g;
 const CARD_PATTERN = /\b(?:\d{4}[- ]?){3}\d{4}\b/g;
 
 // Byte classes of the e-mail pattern: local part [A-Za-z0-9._%+-], domain
@@ -74,15 +74,16 @@ function replaceEmails(text) {
       position = at + 1;
       continue;
     }
-    let end = at + 1;
-    while (end < length && isDomainByte(text.charCodeAt(end))) end++;
+    // One walk over the domain run: each dot with at least one domain byte
+    // before it is followed through its letters; the right-most such dot that
+    // is followed by two or more letters sets the end of the match.
     let matchEnd = -1;
     let i = at + 1;
-    while (i < end) {
+    while (i < length && isDomainByte(text.charCodeAt(i))) {
       if (text.charCodeAt(i) === 46 && i > at + 1) {
         let j = i + 1;
-        while (j < end && isLetterByte(text.charCodeAt(j))) j++;
-        if (j - (i + 1) >= 2) matchEnd = j;
+        while (j < length && isLetterByte(text.charCodeAt(j))) j++;
+        if (j - i >= 3) matchEnd = j;
         i = j;
       } else {
         i++;

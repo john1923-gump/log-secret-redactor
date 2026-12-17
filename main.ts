@@ -31,12 +31,80 @@ const outputName = inputName.replace(/\.in$/, '.out');
 const outputPath = outputDir + '/' + outputName;
 
 const KEY_PATTERN = /(sk|pk|mfk)_[A-Za-z0-9_-]{12,}/g;
-const EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const CARD_PATTERN = /\b(?:\d{4}[- ]?){3}\d{4}\b/g;
 
+// Byte classes of the e-mail pattern: local part [A-Za-z0-9._%+-], domain
+// [A-Za-z0-9.-], last part [A-Za-z].
+function isLocalByte(code) {
+  return (code >= 97 && code <= 122) || (code >= 65 && code <= 90) ||
+    (code >= 48 && code <= 57) || code === 46 || code === 95 ||
+    code === 37 || code === 43 || code === 45;
+}
+
+function isDomainByte(code) {
+  return (code >= 97 && code <= 122) || (code >= 65 && code <= 90) ||
+    (code >= 48 && code <= 57) || code === 46 || code === 45;
+}
+
+function isLetterByte(code) {
+  return (code >= 97 && code <= 122) || (code >= 65 && code <= 90);
+}
+
+// Returns the same text as
+//   text.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '[EMAIL]')
+// The regular expression backtracks over long words that hold no "@", which
+// costs most of the run time on a log, so this walks from one "@" to the next
+// instead. For each "@" it takes the longest run of local-part bytes just
+// before it (never reaching back past the end of the previous match), then
+// the longest run of domain bytes after it, then the right-most dot in that
+// run with at least two letters straight after it; the dot needs at least one
+// domain byte before it because the domain part requires one or more.
+function replaceEmails(text) {
+  const length = text.length;
+  let pieces = null;
+  let copiedTo = 0;
+  let position = 0;
+  for (;;) {
+    const at = text.indexOf('@', position);
+    if (at < 0) break;
+    let start = at - 1;
+    while (start >= position && isLocalByte(text.charCodeAt(start))) start--;
+    start++;
+    if (start === at) {
+      position = at + 1;
+      continue;
+    }
+    let end = at + 1;
+    while (end < length && isDomainByte(text.charCodeAt(end))) end++;
+    let matchEnd = -1;
+    let i = at + 1;
+    while (i < end) {
+      if (text.charCodeAt(i) === 46 && i > at + 1) {
+        let j = i + 1;
+        while (j < end && isLetterByte(text.charCodeAt(j))) j++;
+        if (j - (i + 1) >= 2) matchEnd = j;
+        i = j;
+      } else {
+        i++;
+      }
+    }
+    if (matchEnd < 0) {
+      position = at + 1;
+      continue;
+    }
+    if (pieces === null) pieces = [];
+    if (start > copiedTo) pieces.push(text.slice(copiedTo, start));
+    pieces.push('[EMAIL]');
+    copiedTo = matchEnd;
+    position = matchEnd;
+  }
+  if (pieces === null) return text;
+  if (copiedTo < length) pieces.push(text.slice(copiedTo));
+  return pieces.join('');
+}
+
 const text = readFileSync(inputPath, 'latin1');
-const redacted = text
-  .replace(KEY_PATTERN, '[KEY]')
-  .replace(EMAIL_PATTERN, '[EMAIL]')
-  .replace(CARD_PATTERN, '[CARD]');
+const withoutKeys = text.replace(KEY_PATTERN, '[KEY]');
+const withoutEmails = replaceEmails(withoutKeys);
+const redacted = withoutEmails.replace(CARD_PATTERN, '[CARD]');
 writeFileSync(outputPath, redacted, 'latin1');
